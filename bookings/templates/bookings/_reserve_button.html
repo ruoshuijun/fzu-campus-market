@@ -2,9 +2,10 @@
 {# 成员三只改本片段，成员二详情页保持 include 即可。上下文：listing、request。 #}
 <div class="booking-entry" data-booking-entry>
 {% if user.is_authenticated %}
+  {% can_reserve_listing listing as can_reserve %}
   {% if listing.seller_id == user.id %}
     <p class="muted">这是你自己发布的物品，不能预订。</p>
-  {% elif listing.status == "AVAILABLE" %}
+  {% elif can_reserve %}
     <button type="button" data-booking-action="reserve" data-booking-url="{% url 'bookings:reserve' listing.pk %}" data-request-key="{% uuid4 %}">立即预订</button>
     <p class="tag">预订后保留 {% reservation_ttl_hours %} 小时；买卖双方确认交接后完成，到期未双确认自动释放。</p>
   {% elif listing.status == "RESERVED" %}

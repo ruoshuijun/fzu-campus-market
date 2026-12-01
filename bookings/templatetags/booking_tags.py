@@ -3,8 +3,9 @@ import uuid
 
 from django import template
 from django.conf import settings
+from django.utils import timezone
 
-from core.models import Reservation
+from core.models import Listing, Reservation
 
 register = template.Library()
 
@@ -13,6 +14,15 @@ register = template.Library()
 def uuid4():
     """页面渲染时生成一次幂等 key，重试同一请求时复用它。"""
     return str(uuid.uuid4())
+
+
+@register.simple_tag
+def can_reserve_listing(listing):
+    if listing.status == Listing.Status.AVAILABLE:
+        return True
+    return listing.status == Listing.Status.RESERVED and Reservation.objects.filter(
+        listing=listing, status=Reservation.Status.ACTIVE, expires_at__lte=timezone.now()
+    ).exists()
 
 
 @register.simple_tag
