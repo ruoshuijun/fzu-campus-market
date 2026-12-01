@@ -1,7 +1,7 @@
 import time
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import close_old_connections
+from django.db import close_old_connections, connection
 from django.utils import timezone
 
 from bookings.services import expire_due
@@ -22,7 +22,9 @@ class Command(BaseCommand):
         self.stdout.write(f"到期回收 worker 已启动：每 {interval} 秒执行一次，按 Ctrl+C 退出。")
         try:
             while True:
-                close_old_connections()
+                # 事务块内关闭连接会破坏外层事务（TestCase 的原子块），此时交给框架管理。
+                if not connection.in_atomic_block:
+                    close_old_connections()
                 stamp = timezone.localtime(timezone.now()).strftime("%Y-%m-%d %H:%M:%S")
                 try:
                     count = expire_due()
