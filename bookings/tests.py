@@ -56,6 +56,18 @@ class BookingFixtureMixin:
         reservation.refresh_from_db()
         return reservation
 
+    def call_when_lock_crosses_expiry(self, operation, reservation, **kwargs):
+        lock_listing = services.lock_listing
+        expires_at = reservation.expires_at
+        with mock.patch.object(timezone, "now", return_value=expires_at - timedelta(microseconds=1)) as clock:
+            def acquire_lock(listing_id):
+                state = lock_listing(listing_id)
+                clock.return_value = expires_at
+                return state
+
+            with mock.patch.object(services, "lock_listing", side_effect=acquire_lock):
+                return operation(**kwargs)
+
 
 class ReserveServiceTests(BookingFixtureMixin, TestCase):
     def test_available_listing_is_reserved_with_201(self):
@@ -107,6 +119,15 @@ class ReserveServiceTests(BookingFixtureMixin, TestCase):
         expired.refresh_from_db()
         self.assertEqual(expired.status, Reservation.Status.EXPIRED)
         self.assertEqual(Reservation.objects.filter(status="ACTIVE").count(), 1)
+
+    def test_reserve_releases_hold_that_expires_while_waiting_for_lock(self):
+        original = self.make_reservation()
+        result = self.call_when_lock_crosses_expiry(
+            services.reserve, original, buyer=self.other, listing_id=self.item.pk, request_key=uuid.uuid4()
+        )
+        self.assertEqual(result.status, 201)
+        original.refresh_from_db()
+        self.assertEqual(original.status, Reservation.Status.EXPIRED)
 
     def test_replay_same_key_returns_original_with_200(self):
         key = uuid.uuid4()
@@ -195,6 +216,20 @@ class CancelServiceTests(BookingFixtureMixin, TestCase):
         self.assertEqual(again.data["status"], Reservation.Status.CANCELLED)
         self.assertEqual(Reservation.objects.count(), 1)
 
+    def test_repeat_cancel_preserves_another_buyers_newer_hold(self):
+        original = self.make_reservation()
+        services.cancel(actor=self.buyer, reservation_id=original.pk)
+        newer = self.force_expired(self.make_reservation(buyer=self.other))
+
+        result = services.cancel(actor=self.buyer, reservation_id=original.pk)
+
+        self.assertEqual(result.status, 200)
+        self.assertEqual(result.data["status"], Reservation.Status.CANCELLED)
+        newer.refresh_from_db()
+        self.item.refresh_from_db()
+        self.assertEqual(newer.status, Reservation.Status.ACTIVE)
+        self.assertEqual(self.item.status, Listing.Status.RESERVED)
+
     def test_other_student_cannot_cancel_and_changes_nothing(self):
         reservation = self.make_reservation()
         self.force_expired(reservation)
@@ -223,6 +258,15 @@ class CancelServiceTests(BookingFixtureMixin, TestCase):
         self.item.refresh_from_db()
         self.assertEqual(reservation.status, Reservation.Status.EXPIRED)
         self.assertEqual(self.item.status, Listing.Status.AVAILABLE)
+
+    def test_cancel_at_expiry_after_waiting_for_lock_releases_then_conflicts(self):
+        reservation = self.make_reservation()
+        result = self.call_when_lock_crosses_expiry(
+            services.cancel, reservation, actor=self.buyer, reservation_id=reservation.pk
+        )
+        self.assertEqual(result.status, 409)
+        reservation.refresh_from_db()
+        self.assertEqual(reservation.status, Reservation.Status.EXPIRED)
 
     def test_completed_and_void_cannot_be_cancelled(self):
         reservation = self.make_reservation()
@@ -320,6 +364,18 @@ class ConfirmServiceTests(BookingFixtureMixin, TestCase):
         self.item.refresh_from_db()
         self.assertEqual(reservation.status, Reservation.Status.EXPIRED)
         self.assertIsNone(reservation.buyer_confirmed_at)
+        self.assertEqual(self.item.status, Listing.Status.AVAILABLE)
+
+    def test_second_confirmation_at_expiry_after_waiting_for_lock_conflicts(self):
+        reservation = self.make_reservation(buyer_confirmed_at=timezone.now())
+        result = self.call_when_lock_crosses_expiry(
+            services.confirm, reservation, actor=self.seller, reservation_id=reservation.pk
+        )
+        self.assertEqual(result.status, 409)
+        reservation.refresh_from_db()
+        self.item.refresh_from_db()
+        self.assertEqual(reservation.status, Reservation.Status.EXPIRED)
+        self.assertIsNone(reservation.seller_confirmed_at)
         self.assertEqual(self.item.status, Listing.Status.AVAILABLE)
 
     def test_cancelled_and_void_cannot_be_confirmed(self):
@@ -550,6 +606,24 @@ class BookingHttpTests(BookingFixtureMixin, TestCase):
         visitor_page = self.client.get(reverse("items:detail", args=[self.item.pk]))
         self.assertContains(visitor_page, "登录后预订")
 
+    def test_detail_page_allows_rebooking_an_expired_hold_without_worker(self):
+        original = self.make_reservation()
+        self.client.force_login(self.other)
+        detail_url = reverse("items:detail", args=[self.item.pk])
+        self.assertNotContains(self.client.get(detail_url), "立即预订")
+
+        self.force_expired(original)
+        self.assertContains(self.client.get(detail_url), "立即预订")
+        original.refresh_from_db()
+        self.assertEqual(original.status, Reservation.Status.ACTIVE)
+
+        response = self.client.post(
+            reverse("bookings:reserve", args=[self.item.pk]), {"request_key": str(uuid.uuid4())}
+        )
+        self.assertEqual(response.status_code, 201)
+        original.refresh_from_db()
+        self.assertEqual(original.status, Reservation.Status.EXPIRED)
+
     def test_seller_center_shows_confirmation_entry(self):
         self.make_reservation()
         self.client.force_login(self.seller)
@@ -563,17 +637,15 @@ class BookingHttpTests(BookingFixtureMixin, TestCase):
 
 @skipUnless(connection.vendor == "postgresql", "真实并发只能使用 PostgreSQL 验证；SQLite 结果不代表行锁行为")
 class PostgresReserveRaceTests(TransactionTestCase):
-    """真实并发验收（本机无 PostgreSQL/Docker，本次交付未在本机执行本类）。
+    """在 PostgreSQL 下使用不同连接验证预订竞争。
 
     在 PostgreSQL 下运行：``DB_ENGINE=postgres manage.py test bookings.PostgresReserveRaceTests``。
     覆盖任务书要求的三类并发：抢单（100 买家 × 10 轮，每轮恰好一条 ACTIVE）、
     取消/确认竞争、到期/确认竞争；只断言合法结果，不依赖线程先后。
 
-    PostgreSQL 默认 ``max_connections=100``，每个线程占一条连接，因此抢单按
-    ``MAX_WORKERS`` 分批同时起跑：100 个买家每轮都参与，同时并发的连接数受控。
+    若数据库允许 110 个连接，抢单的 100 名买家同时起跑。默认连接上限的 CI
+    分批执行，并为测试连接和 PostgreSQL 的保留连接留出余量。
     """
-
-    MAX_WORKERS = 24
 
     def setUp(self):
         User = get_user_model()
@@ -618,14 +690,18 @@ class PostgresReserveRaceTests(TransactionTestCase):
 
     def test_only_one_buyer_wins_each_round(self):
         buyer_ids = [buyer.pk for buyer in self.buyers]
+        with connection.cursor() as cursor:
+            cursor.execute("SHOW max_connections")
+            connection_limit = int(cursor.fetchone()[0])
+        batch_size = len(buyer_ids) if connection_limit >= len(buyer_ids) + 10 else 24
         for round_index in range(10):
             item = Listing.objects.create(
                 seller=self.seller, title=f"抢单物品{round_index}", description="并发测试",
                 price="10.00", meeting_place="广场",
             )
             results = []
-            for start in range(0, len(buyer_ids), self.MAX_WORKERS):
-                results.extend(self.race_batch(buyer_ids[start : start + self.MAX_WORKERS], item.pk))
+            for start in range(0, len(buyer_ids), batch_size):
+                results.extend(self.race_batch(buyer_ids[start : start + batch_size], item.pk))
             self.assertEqual(results.count(201), 1, results)
             self.assertTrue(all(status in (201, 409) for status in results), results)
             self.assertEqual(Reservation.objects.filter(listing_id=item.pk, status="ACTIVE").count(), 1)

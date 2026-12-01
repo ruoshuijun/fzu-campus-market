@@ -68,6 +68,13 @@ def _replay_result(listing, replay):
     return Result(data=_payload(listing, replay))
 
 
+def _locked_reservation(state, reservation_id):
+    """复用锁定的当前占用，让到期回收和调用方更新同一个对象。"""
+    if state.active is not None and state.active.pk == reservation_id:
+        return state.active
+    return Reservation.objects.select_for_update().get(listing=state.listing, pk=reservation_id)
+
+
 def reserve(*, buyer, listing_id, request_key):
     """买家预订一件 AVAILABLE 物品，返回 201；同一 key 重放返回 200。"""
     denied = _actor_problem(buyer)
@@ -81,7 +88,6 @@ def reserve(*, buyer, listing_id, request_key):
     except (TypeError, ValueError):
         return Result(status=404, code="NOT_FOUND", message="物品不存在")
 
-    now = timezone.now()
     with transaction.atomic():
         try:
             state = lock_listing(listing_key)
@@ -90,11 +96,16 @@ def reserve(*, buyer, listing_id, request_key):
         listing = state.listing
         if listing.seller_id == buyer.pk:
             return Result(status=403, code="FORBIDDEN", message="不能预订自己发布的物品")
-        # 先归一化到期占用，再查幂等 key，使重放结果反映真实状态。
-        release_if_expired(state, now=now)
         replay = Reservation.objects.filter(buyer=buyer, request_key=key).first()
         if replay is not None:
-            return _replay_result(state.listing, replay)
+            # 重放只处理原预订的到期，保留后来创建的占用。
+            if state.active is not None and state.active.pk == replay.pk:
+                replay = state.active
+                release_if_expired(state)
+            return _replay_result(listing, replay)
+
+        now = timezone.now()
+        release_if_expired(state, now=now)
         if state.listing.status != Listing.Status.AVAILABLE:
             return Result(
                 status=409,
@@ -136,20 +147,20 @@ def cancel(*, actor, reservation_id):
     if pre.buyer_id != actor.pk:
         return Result(status=403, code="FORBIDDEN", message="只有买家可以取消自己的预订")
 
-    now = timezone.now()
     with transaction.atomic():
         try:
             state = lock_listing(pre.listing_id)
         except Listing.DoesNotExist:
             return Result(status=404, code="NOT_FOUND", message="物品不存在")
-        release_if_expired(state, now=now)
         try:
-            reservation = Reservation.objects.select_for_update().get(pk=reservation_key)
+            reservation = _locked_reservation(state, reservation_key)
         except Reservation.DoesNotExist:
             return Result(status=404, code="NOT_FOUND", message="预订不存在")
         if reservation.buyer_id != actor.pk:  # 锁内复核
             return Result(status=403, code="FORBIDDEN", message="只有买家可以取消自己的预订")
         listing = state.listing
+        if reservation is state.active:
+            release_if_expired(state)
         if reservation.status == ACTIVE:
             reservation.status = CANCELLED
             reservation.save(update_fields=["status", "updated_at"])
@@ -175,27 +186,31 @@ def confirm(*, actor, reservation_id):
     if reservation_key is None:
         return Result(status=404, code="NOT_FOUND", message="预订不存在")
     try:
-        pre = Reservation.objects.only("listing_id", "buyer_id").get(pk=reservation_key)
+        pre = (
+            Reservation.objects.select_related("listing")
+            .only("listing__seller_id", "buyer_id")
+            .get(pk=reservation_key)
+        )
     except Reservation.DoesNotExist:
         return Result(status=404, code="NOT_FOUND", message="预订不存在")
+    if actor.pk not in (pre.buyer_id, pre.listing.seller_id):
+        return Result(status=403, code="FORBIDDEN", message="只有交易双方可以确认")
 
-    now = timezone.now()
     with transaction.atomic():
         try:
             state = lock_listing(pre.listing_id)
         except Listing.DoesNotExist:
             return Result(status=404, code="NOT_FOUND", message="物品不存在")
         listing = state.listing
-        if actor.pk not in (pre.buyer_id, listing.seller_id):
-            return Result(status=403, code="FORBIDDEN", message="只有交易双方可以确认")
-        release_if_expired(state, now=now)
         try:
-            reservation = Reservation.objects.select_for_update().get(pk=reservation_key)
+            reservation = _locked_reservation(state, reservation_key)
         except Reservation.DoesNotExist:
             return Result(status=404, code="NOT_FOUND", message="预订不存在")
         if actor.pk not in (reservation.buyer_id, listing.seller_id):  # 锁内复核
             return Result(status=403, code="FORBIDDEN", message="只有交易双方可以确认")
-        listing = state.listing
+        now = timezone.now()
+        if reservation is state.active:
+            release_if_expired(state, now=now)
         if reservation.status == COMPLETED:
             return Result(data=_payload(listing, reservation))  # 完成后重试返回原结果
         if reservation.status != ACTIVE:
