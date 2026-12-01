@@ -1,2 +1,22 @@
+{% load static booking_tags %}
 {# 成员三实现卖家确认入口；上下文 listing、request；不可改成员二的整个页面。 #}
-{% if listing.status == "RESERVED" %}<p class="muted">交接确认入口待成员三开发。</p>{% endif %}
+{% if listing.status == "RESERVED" %}
+  {% active_reservation listing as active %}
+  {% if active %}
+    <div class="booking-summary" data-booking-summary>
+      <p class="tag">买家：{{ active.buyer.first_name|default:active.buyer.username }}</p>
+      <p class="tag">到期：{{ active.expires_at|date:"Y-m-d H:i" }}（北京时间）</p>
+      <p class="tag">确认：买家{% if active.buyer_confirmed_at %}已确认{% else %}未确认{% endif %} / 卖家{% if active.seller_confirmed_at %}已确认{% else %}未确认{% endif %}</p>
+      {% if active.seller_confirmed_at %}
+        <p class="muted">你已确认，等待买家确认。</p>
+      {% else %}
+        <button type="button" data-booking-action="confirm" data-booking-url="{% url 'bookings:confirm' active.id %}">确认已交接</button>
+      {% endif %}
+      <p class="booking-feedback" data-booking-feedback role="status" hidden></p>
+    </div>
+  {% else %}
+    <p class="muted">该物品状态为已预订，但没有有效的预订记录。</p>
+  {% endif %}
+{% endif %}
+<form hidden>{% csrf_token %}</form>
+<script src="{% static 'bookings/booking.js' %}" defer></script>

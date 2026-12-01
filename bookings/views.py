@@ -1,15 +1,23 @@
 import uuid
+
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import render
 from django.views.decorators.http import require_POST
+
 from core.models import Reservation
 from core.results import Result
+
 from . import services
 
 
 @login_required
 def mine(request):
-    return render(request, "bookings/mine.html", {"reservations": Reservation.objects.filter(buyer=request.user).select_related("listing")})
+    """买家中心：只显示当前用户的预订，含状态、到期时间与可执行操作。"""
+    reservations = (
+        Reservation.objects.filter(buyer=request.user)
+        .select_related("listing", "listing__seller")
+    )
+    return render(request, "bookings/mine.html", {"reservations": reservations})
 
 
 @require_POST
