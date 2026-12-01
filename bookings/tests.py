@@ -563,12 +563,17 @@ class BookingHttpTests(BookingFixtureMixin, TestCase):
 
 @skipUnless(connection.vendor == "postgresql", "真实并发只能使用 PostgreSQL 验证；SQLite 结果不代表行锁行为")
 class PostgresReserveRaceTests(TransactionTestCase):
-    """真实并发验收（本机无 PostgreSQL/Docker，本次交付未执行本类）。
+    """真实并发验收（本机无 PostgreSQL/Docker，本次交付未在本机执行本类）。
 
     在 PostgreSQL 下运行：``DB_ENGINE=postgres manage.py test bookings.PostgresReserveRaceTests``。
     覆盖任务书要求的三类并发：抢单（100 买家 × 10 轮，每轮恰好一条 ACTIVE）、
     取消/确认竞争、到期/确认竞争；只断言合法结果，不依赖线程先后。
+
+    PostgreSQL 默认 ``max_connections=100``，每个线程占一条连接，因此抢单按
+    ``MAX_WORKERS`` 分批同时起跑：100 个买家每轮都参与，同时并发的连接数受控。
     """
+
+    MAX_WORKERS = 24
 
     def setUp(self):
         User = get_user_model()
@@ -594,24 +599,36 @@ class PostgresReserveRaceTests(TransactionTestCase):
         with ThreadPoolExecutor(max_workers=len(tasks)) as pool:
             return list(pool.map(lambda runner: runner(), [wrap(task) for task in tasks]))
 
+    def race_batch(self, buyer_ids, listing_id):
+        """一批买家栏栅同步后同时抢同一件物品，返回各自的服务状态码。"""
+        barrier = Barrier(len(buyer_ids))
+        User = get_user_model()
+
+        def compete(buyer_id):
+            close_old_connections()
+            try:
+                buyer = User.objects.get(pk=buyer_id)
+                barrier.wait(timeout=30)
+                return services.reserve(buyer=buyer, listing_id=listing_id, request_key=uuid.uuid4()).status
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=len(buyer_ids)) as pool:
+            return list(pool.map(compete, buyer_ids))
+
     def test_only_one_buyer_wins_each_round(self):
         buyer_ids = [buyer.pk for buyer in self.buyers]
-        User = get_user_model()
         for round_index in range(10):
             item = Listing.objects.create(
                 seller=self.seller, title=f"抢单物品{round_index}", description="并发测试",
                 price="10.00", meeting_place="广场",
             )
-            listing_id = item.pk
-
-            def compete(buyer_id):
-                buyer = User.objects.get(pk=buyer_id)
-                return services.reserve(buyer=buyer, listing_id=listing_id, request_key=uuid.uuid4()).status
-
-            results = self.run_parallel([lambda buyer_id=buyer_id: compete(buyer_id) for buyer_id in buyer_ids])
+            results = []
+            for start in range(0, len(buyer_ids), self.MAX_WORKERS):
+                results.extend(self.race_batch(buyer_ids[start : start + self.MAX_WORKERS], item.pk))
             self.assertEqual(results.count(201), 1, results)
             self.assertTrue(all(status in (201, 409) for status in results), results)
-            self.assertEqual(Reservation.objects.filter(listing_id=listing_id, status="ACTIVE").count(), 1)
+            self.assertEqual(Reservation.objects.filter(listing_id=item.pk, status="ACTIVE").count(), 1)
 
     def test_cancel_and_confirm_race_has_legal_outcome(self):
         item = Listing.objects.create(
