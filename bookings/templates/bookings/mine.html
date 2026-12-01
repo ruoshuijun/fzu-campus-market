@@ -1,1 +1,39 @@
-{% extends "base.html" %}{% block content %}<section class="hero"><h1>我的预订</h1><p class="muted">成员三继续实现预订、取消、到期与双方确认。</p></section><div class="grid">{% for reservation in reservations %}<article class="item"><h2>{{ reservation.listing.title }}</h2><p>{{ reservation.get_status_display }}</p><p>到期：{{ reservation.expires_at|date:"Y-m-d H:i" }}</p></article>{% empty %}<p>暂无预订。可以先用演示买家 student2 查看预置记录。</p>{% endfor %}</div>{% endblock %}
+{% extends "base.html" %}
+{% load static booking_tags %}
+{% block title %}我的预订 · 福大闲置{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>我的预订</h1>
+  <p class="muted">预订保留 {% reservation_ttl_hours %} 小时（由服务端配置决定）；到期未双方确认会自动释放。取消或确认成功后页面自动刷新。</p>
+</section>
+<p class="booking-feedback" data-booking-feedback role="status" hidden></p>
+<div class="grid">
+{% for reservation in reservations %}
+  <article class="item">
+    <span class="category">{{ reservation.listing.get_category_display }}</span>
+    <h2><a href="{% url 'items:detail' reservation.listing.pk %}">{{ reservation.listing.title }}</a></h2>
+    <p class="price">¥ {{ reservation.listing.price }}</p>
+    <p class="tag">预订状态：{{ reservation.get_status_display }} · 物品状态：{{ reservation.listing.get_status_display }}</p>
+    <p class="tag">到期：{{ reservation.expires_at|date:"Y-m-d H:i" }}（北京时间）</p>
+    {% if reservation.status == "ACTIVE" %}
+      <p class="tag">确认：买家{% if reservation.buyer_confirmed_at %}已确认{% else %}未确认{% endif %} / 卖家{% if reservation.seller_confirmed_at %}已确认{% else %}未确认{% endif %}</p>
+      <p class="booking-actions">
+      {% if not reservation.buyer_confirmed_at %}
+        <button type="button" data-booking-action="confirm" data-booking-url="{% url 'bookings:confirm' reservation.id %}">确认已收到</button>
+      {% else %}
+        <span class="muted">你已确认，等待卖家确认。</span>
+      {% endif %}
+        <button type="button" class="button secondary" data-booking-action="cancel" data-booking-url="{% url 'bookings:cancel' reservation.id %}">取消预订</button>
+      </p>
+      <p class="booking-feedback" data-booking-feedback role="status" hidden></p>
+    {% elif reservation.status == "COMPLETED" %}
+      <p class="tag">交易已完成。</p>
+    {% endif %}
+  </article>
+{% empty %}
+  <p>暂无预订。可以到 <a href="{% url 'items:list' %}">闲置列表</a> 挑选物品。</p>
+{% endfor %}
+</div>
+<form hidden>{% csrf_token %}</form>
+<script src="{% static 'bookings/booking.js' %}" defer></script>
+{% endblock %}

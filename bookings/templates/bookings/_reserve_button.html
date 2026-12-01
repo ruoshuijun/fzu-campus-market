@@ -1,2 +1,21 @@
+{% load static booking_tags %}
 {# 成员三只改本片段，成员二详情页保持 include 即可。上下文：listing、request。 #}
-<button type="button" disabled>预订功能待开发</button>
+<div class="booking-entry" data-booking-entry>
+{% if user.is_authenticated %}
+  {% if listing.seller_id == user.id %}
+    <p class="muted">这是你自己发布的物品，不能预订。</p>
+  {% elif listing.status == "AVAILABLE" %}
+    <button type="button" data-booking-action="reserve" data-booking-url="{% url 'bookings:reserve' listing.pk %}" data-request-key="{% uuid4 %}">立即预订</button>
+    <p class="tag">预订后保留 {% reservation_ttl_hours %} 小时；买卖双方确认交接后完成，到期未双确认自动释放。</p>
+  {% elif listing.status == "RESERVED" %}
+    <p class="muted">该物品已被预订；到期未双方确认会自动释放。</p>
+  {% else %}
+    <p class="muted">当前状态「{{ listing.get_status_display }}」，不能预订。</p>
+  {% endif %}
+{% else %}
+  <a class="button" href="{% url 'accounts:login' %}?next={{ request.path|urlencode }}">登录后预订</a>
+{% endif %}
+  <p class="booking-feedback" data-booking-feedback role="status" hidden></p>
+</div>
+<form hidden>{% csrf_token %}</form>
+<script src="{% static 'bookings/booking.js' %}" defer></script>
