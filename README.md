@@ -28,14 +28,14 @@ python -m venv .venv
 
 验收时可用买家账号预订新发布的物品，再分别到「我的预订」和「我的发布」确认交接。管理员可在「管理台」隐藏另一个已预订的物品，核对它从公开列表消失且预订显示已终止。
 
-## 每个人读什么
+## 小组成员与分工
 
 | 人员 | 负责目录 | 任务书 |
 |---|---|---|
-| 成员一 | accounts/ | [账号：登录、注册、资料](docs/成员1-账号.md) |
-| 成员二 | items/ | [物品：发布、浏览、上下架](docs/成员2-物品.md) |
-| 成员三 | bookings/ | [预订：取消、到期、双方确认](docs/成员3-预订.md) |
-| 成员四（你） | core/、config/、moderation/、公共文件 | [基础、管理员与整合](docs/成员4-整合.md) |
+| 吴文泉 | accounts/ | [账号：登录、注册、资料](docs/成员1-账号.md) |
+| 蔡郑湘 | items/ | [物品：发布、浏览、上下架](docs/成员2-物品.md) |
+| 吴祚真 | bookings/ | [预订：取消、到期、双方确认](docs/成员3-预订.md) |
+| 徐子军（小组长） | core/、config/、moderation/、公共文件 | [基础、管理员与整合](docs/成员4-整合.md) |
 
 大家先看一遍 [公共约定](docs/公共约定.md)，里面已经定好数据字段、网址和模块连接方式。个人任务书最后一段可以直接复制给 AI。开发必须拿到完整项目，单独发任务书不够。
 
@@ -54,9 +54,9 @@ python -m venv .venv
 .\.venv\Scripts\python.exe manage.py test
 ```
 
-成员四在 GitHub 邀请另外三人为协作者。每个人克隆同一个仓库，从 `main` 创建自己的分支（`feat/accounts`、`feat/items` 或 `feat/bookings`），只修改对应模块。完成后提交 PR，由成员四检查并合并。`.gitignore` 会排除虚拟环境、本地数据库和 `.env`。
+徐子军在 GitHub 邀请另外三人为协作者。每个人克隆同一个仓库，从 `main` 创建自己的分支（`feat/accounts`、`feat/items` 或 `feat/bookings`），只修改对应模块。完成后提交 PR，由徐子军检查并合并。`.gitignore` 会排除虚拟环境、本地数据库和 `.env`。
 
-需要从本地副本创建仓库时，参照成员四任务书。GitHub Actions 会用 PostgreSQL 执行自动检查，运行结果见仓库的 Actions 页面。
+需要从本地副本创建仓库时，参照[徐子军的整合任务书](docs/成员4-整合.md)。GitHub Actions 会用 PostgreSQL 执行自动检查，运行结果见仓库的 Actions 页面。
 
 ## PostgreSQL 整合环境（最后再用）
 
