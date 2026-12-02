@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ heading }} · 福大闲置{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>{{ heading }}</h1>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div class="actions">
+      <button type="submit">保存物品</button>
+      <a href="{% url 'items:mine' %}">返回我的发布</a>
+    </div>
+  </form>
+</section>
+{% endblock %}
