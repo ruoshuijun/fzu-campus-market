@@ -1,0 +1,44 @@
+# 根据已合入的 PR 与验收结果于 2026-12-02 回填。
+# 交付阶段按可见证据记录，不填未留证的历史状态时点。
+generated: "2026-12-02"
+project: fzu-campus-market
+tracking_system: git-pr-and-ci
+story_location: _bmad-output/implementation-artifacts/stories
+acceptance_commit: "65c4243ff0ea78f4d7174496a3bac3268640630d"
+final_ci: "https://github.com/ruoshuijun/fzu-campus-market/actions/runs/46780929850"
+development_status:
+  epic-1: done
+  1-1-student-registration: done
+  1-2-session-login-logout: done
+  1-3-profile-nickname: done
+  epic-2: done
+  2-1-listing-search: done
+  2-2-listing-publish: done
+  2-3-listing-edit-shelf: done
+  epic-3: done
+  3-1-reservation-create: done
+  3-2-reservation-cancel: done
+  3-3-handoff-confirm: done
+  3-4-reservation-expiry: done
+  epic-4: done
+  4-1-moderation-hide: done
+  4-2-integrated-delivery: done
+delivery_checkpoints:
+  - date: "2026-11-18"
+    stage: shared-baseline
+    commit: "83dbbb0978bb880c221020193f4e4dd451d0a7ba"
+  - date: "2026-11-19"
+    stage: onboarding-and-experiment-a
+    commits: ["9b2a8c9", "369594e"]
+  - date: "2026-12-01"
+    stage: account-and-booking-delivery
+    merged_prs: [2, 1]
+    stories: ["S-01", "S-02", "S-03", "S-07", "S-08", "S-09", "S-10"]
+  - date: "2026-12-01"
+    stage: expiry-boundary-fix
+    merged_prs: [3]
+    stories: ["S-07", "S-08", "S-09", "S-10"]
+  - date: "2026-12-02"
+    stage: listing-and-end-to-end-acceptance
+    merged_prs: [4]
+    stories: ["S-04", "S-05", "S-06", "S-11", "S-12"]

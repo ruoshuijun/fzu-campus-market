@@ -1,5 +1,7 @@
 # 项目复盘｜实验 A
 
+课程材料总览见 [课程验收](docs/课程验收.md)。这里保存实验的原始基线和实测结果；两组改动在独立副本中比较，最终业务验收使用独立的 [主分支 CI](https://github.com/ruoshuijun/fzu-campus-market/actions/runs/46780929850)。
+
 **实验日期：2026-11-19。** 两组均首轮通过独立代码评审和 8 项统一验收。在本次简单列表故事里，口述组更快，完整规划组额外交付了 5 项随模块保存的回归测试。
 
 试跑时，独立 Codex 会话的终端命令被本机执行策略拒绝，未读取或更改副本。正式实验统一由本地程序提供源码、接收结构化代码、审查后写入副本并运行测试。X 安装 BMAD 6.12.1 并实际渲染 `bmad-build`，会话获得上游规划材料及渲染后的路由和实现步骤。文件写入、状态更新和代码评审由操作者驱动，BMAD 原生子智能体及自动评审链未运行。若课程要求原生流程完整运行，本报告应标为这种执行条件下的对照。
@@ -61,5 +63,7 @@
 - Y 组 [首轮代码差异](docs/experiment-a/evidence/Y-direct-round1.diff)、[验收](docs/experiment-a/evidence/Y-direct-round1-checks.json)、[独立评审](docs/experiment-a/evidence/Y-direct-independent-review.md)、[回归](docs/experiment-a/evidence/Y-direct-regression.txt)。
 
 复查时从记录中的共同基线各导出一份代码，分别应用组内代码差异，安装项目依赖，再执行 `python docs/experiment-a/evaluate.py X-bmad <X组副本路径>` 或 `python docs/experiment-a/evaluate.py Y-direct <Y组副本路径>`。脚本在内存 SQLite 数据库中造数据并运行同样的 8 项验收。
+
+**2026-12-02 证据复查**。从共同基线重新导出两个干净副本，各自成功应用仓库保存的首轮 diff。复查脚本再次得到 X 组 8/8、Y 组 8/8。本次只复核补丁和验收的可复现性，耗时分析仍使用 11 月 19 日的实测。
 
 实验 B 按老师说明不做。
