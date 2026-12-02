@@ -1,1 +1,33 @@
-{% extends "base.html" %}{% block content %}<section class="hero"><h1>我的发布</h1><p class="muted">成员二继续补齐编辑、上下架和交接入口。</p></section><div class="grid">{% for listing in listings %}<article class="item"><h2>{{ listing.title }}</h2><p class="price">¥ {{ listing.price }}</p><p>{{ listing.get_status_display }}</p>{% include "bookings/_seller_actions.html" %}</article>{% empty %}<p>你还没有发布物品。</p>{% endfor %}</div>{% endblock %}
+{% extends "base.html" %}
+{% block title %}我的发布 · 福大闲置{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>我的发布</h1>
+  <a class="button" href="{% url 'items:create' %}">发布闲置</a>
+</section>
+<div class="grid">
+  {% for listing in listings %}
+    <article class="item">
+      <h2>{{ listing.title }}</h2>
+      <div class="price">¥ {{ listing.price }}</div>
+      <p>{{ listing.get_status_display }} · {{ listing.campus }}</p>
+      {% if listing.status == "AVAILABLE" or listing.status == "RESERVED" and listing.has_expired_hold %}
+        {% if listing.has_expired_hold %}<p class="tag">原预订已到期，可以编辑或下架。</p>{% endif %}
+        <div class="actions">
+          <a href="{% url 'items:edit' listing.pk %}">编辑</a>
+          <form method="post" action="{% url 'items:take_off' listing.pk %}">
+            {% csrf_token %}<button type="submit">下架</button>
+          </form>
+        </div>
+      {% elif listing.status == "OFF_SHELF" %}
+        <form method="post" action="{% url 'items:relist' listing.pk %}">
+          {% csrf_token %}<button type="submit">重新上架</button>
+        </form>
+      {% endif %}
+      {% include "bookings/_seller_actions.html" %}
+    </article>
+  {% empty %}
+    <p>你还没有发布物品。</p>
+  {% endfor %}
+</div>
+{% endblock %}

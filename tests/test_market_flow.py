@@ -72,21 +72,37 @@ class MarketFlowTests(TestCase):
         self.assertEqual(listing.status, Listing.Status.RESERVED)
         return Reservation.objects.get(pk=result.json()["data"]["reservation_id"])
 
-    def test_registered_buyer_can_cancel_rebook_and_complete_with_seller(self):
+    def test_publish_search_reserve_cancel_and_confirm_work_across_modules(self):
         buyer = self.register_buyer()
         seller = self.browser()
         self.sign_in(seller, self.seller.username)
-        held = self.reserve_from_detail(buyer)
+        create_url = reverse("items:create")
+        self.assertContains(seller.get(create_url), 'name="title"')
+        response = self.post(seller, create_url, {
+            "title": "新发布的联调教材",
+            "description": "校内面交",
+            "price": "15.00",
+            "category": Listing.Category.BOOKS,
+            "campus": "旗山校区",
+            "meeting_place": "图书馆门口",
+        })
+        published = Listing.objects.get(title="新发布的联调教材", seller=self.seller)
+        detail_url = reverse("items:detail", args=[published.pk])
+        self.assertRedirects(response, detail_url)
+        search = buyer.get(reverse("items:list"), {"q": "新发布的联调", "category": "BOOKS"})
+        self.assertContains(search, detail_url)
+        self.assertNotContains(search, self.listing.title)
+        held = self.reserve_from_detail(buyer, published)
         buyer_page = buyer.get(reverse("bookings:mine"))
         cancel_url = reverse("bookings:cancel", args=[held.pk])
         self.assertContains(buyer_page, cancel_url)
         self.assertEqual(self.post(buyer, cancel_url).status_code, 200)
         held.refresh_from_db()
         self.assertEqual(held.status, Reservation.Status.CANCELLED)
-        self.listing.refresh_from_db()
-        self.assertEqual(self.listing.status, Listing.Status.AVAILABLE)
+        published.refresh_from_db()
+        self.assertEqual(published.status, Listing.Status.AVAILABLE)
 
-        rebooked = self.reserve_from_detail(buyer)
+        rebooked = self.reserve_from_detail(buyer, published)
         self.assertNotEqual(held.pk, rebooked.pk)
         confirm_url = reverse("bookings:confirm", args=[rebooked.pk])
         self.assertContains(seller.get(reverse("items:mine")), confirm_url)
@@ -96,9 +112,9 @@ class MarketFlowTests(TestCase):
         second = self.post(seller, confirm_url)
         self.assertEqual(second.status_code, 200, second.content)
         self.assertEqual(second.json()["data"]["status"], Reservation.Status.COMPLETED)
-        self.listing.refresh_from_db()
+        published.refresh_from_db()
         rebooked.refresh_from_db()
-        self.assertEqual(self.listing.status, Listing.Status.COMPLETED)
+        self.assertEqual(published.status, Listing.Status.COMPLETED)
         self.assertIsNotNone(rebooked.buyer_confirmed_at)
         self.assertIsNotNone(rebooked.seller_confirmed_at)
 

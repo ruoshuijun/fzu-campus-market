@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}物品状态已变化 · 福大闲置{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>当前无法操作</h1>
+  <p>{{ message }}</p>
+  <a href="{% url 'items:mine' %}">返回我的发布</a>
+</section>
+{% endblock %}

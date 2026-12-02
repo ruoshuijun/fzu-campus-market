@@ -1,5 +1,57 @@
-{% extends "base.html" %}{% block content %}
-<section class="hero"><span class="eyebrow">LESS WASTE, MORE CAMPUS LIFE</span><h1>让闲置，在校园里继续有用。</h1><p class="muted">书籍、数码、生活好物。找到需要的人，约在校园里交接。</p><a class="button" href="{% url 'items:create' %}">发布我的闲置</a></section>
-<div class="notice">公共基础已就绪：当前展示演示物品。搜索、发布与预订将由各成员补齐。</div>
-<div class="grid">{% for listing in page_obj %}<article class="item"><span class="category">{{ listing.get_category_display }} / {{ listing.campus }}</span><h2><a href="{% url 'items:detail' listing.pk %}">{{ listing.title }}</a></h2><p class="muted">{{ listing.description|truncatechars:65 }}</p><div class="price">¥ {{ listing.price }}</div><span class="tag">{{ listing.get_status_display }} · {{ listing.seller.first_name|default:listing.seller.username }}</span></article>{% empty %}<p>暂时没有物品，运行 seed_demo 可导入演示数据。</p>{% endfor %}</div>
-{% include "pagination.html" %}{% endblock %}
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <h1>校园闲置</h1>
+  <a class="button" href="{% url 'items:create' %}">发布我的闲置</a>
+</section>
+<form method="get" action="{% url 'items:list' %}" class="actions">
+  <div>
+    <label for="item-search">物品名称</label>
+    <input id="item-search" type="search" name="q" value="{{ keyword }}" maxlength="60">
+  </div>
+  <div>
+    <label for="item-category">分类</label>
+    <select id="item-category" name="category">
+      <option value="">所有分类</option>
+      {% for value, label in categories %}
+        <option value="{{ value }}"{% if category == value %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <div>
+    <label for="item-campus">校区</label>
+    <select id="item-campus" name="campus">
+      <option value="">所有校区</option>
+      {% for option in campuses %}
+        <option value="{{ option }}"{% if campus == option %} selected{% endif %}>{{ option }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  <button type="submit">搜索</button>
+  {% if keyword or category or campus %}<a href="{% url 'items:list' %}">清除筛选</a>{% endif %}
+</form>
+<div class="grid">
+  {% for listing in page_obj %}
+    <article class="item">
+      <span class="category">{{ listing.get_category_display }} / {{ listing.campus }}</span>
+      <h2><a href="{% url 'items:detail' listing.pk %}">{{ listing.title }}</a></h2>
+      <p class="muted">{{ listing.description|truncatechars:65 }}</p>
+      <div class="price">¥ {{ listing.price }}</div>
+      <span class="tag">{{ listing.get_status_display }} · {{ listing.seller.first_name|default:listing.seller.username }}</span>
+    </article>
+  {% empty %}
+    <p>没有找到符合条件的物品。</p>
+  {% endfor %}
+</div>
+{% if page_obj.has_other_pages %}
+  <nav class="pagination" aria-label="物品列表分页">
+    {% if page_obj.has_previous %}
+      <a href="{% querystring page=page_obj.previous_page_number %}">上一页</a>
+    {% endif %}
+    <span>第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页</span>
+    {% if page_obj.has_next %}
+      <a href="{% querystring page=page_obj.next_page_number %}">下一页</a>
+    {% endif %}
+  </nav>
+{% endif %}
+{% endblock %}
